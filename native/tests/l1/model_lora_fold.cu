@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "int8_oracle.h"
@@ -212,9 +212,7 @@ void check_alpha(const Safetensors& pika_file, cudaStream_t stream) {
 }  // namespace
 
 int main() {
-  return check::run("model_lora_fold", [] {
-    int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("model_lora_fold", [] {
     for (const auto& path : {pika, slider})
       if (!std::filesystem::exists(path)) throw check::Skip{"missing " + path.string()};
     const Safetensors merged(check::data(std::string(capture) + "/weights.safetensors"));

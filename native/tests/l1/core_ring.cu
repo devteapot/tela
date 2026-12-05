@@ -113,8 +113,7 @@ void check_overlap() {
 }  // namespace
 
 int main() {
-  return check::run("core_ring", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("core_ring", [] {
     check_bytes(0);
     check_bytes(30);
     check_overlap();

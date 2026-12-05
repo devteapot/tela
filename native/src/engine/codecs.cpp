@@ -92,7 +92,7 @@ T await_or_run(std::optional<std::future<T>>& fut, Fallback&& fallback) {
 template <class T>
 void drain_future(std::optional<std::future<T>>& fut) {
   if (!fut) return;
-  fut->wait();
+  if (fut->valid()) fut->wait();
   fut.reset();
 }
 

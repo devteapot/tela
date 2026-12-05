@@ -222,8 +222,7 @@ std::uint64_t lock_case() {
 }
 
 int main() {
-  return check::run("kernels_linear_int8", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_linear_int8", [] {
     Rng rng(20261127);
     test_weight_round_trip(rng);
     test_bias(rng);

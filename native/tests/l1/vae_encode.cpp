@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "models/h3/video_vae.h"
@@ -79,7 +79,7 @@ std::vector<std::uint8_t> pixels_f32_to_u8(const std::vector<float>& px) {
 }  // namespace
 
 int main() {
-  return check::run("vae_encode", [] {
+  return test_gpu::run("vae_encode", [] {
     {
       const auto gy = vae::split_tiles(640, 64);
       const auto gx = vae::split_tiles(384, 64);

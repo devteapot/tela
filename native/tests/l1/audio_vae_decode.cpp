@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/arena.h"
 #include "core/check.h"
 #include "core/safetensors.h"
@@ -16,7 +16,7 @@
 using namespace h3;
 
 int main() {
-  return check::run("audio_vae_decode", [] {
+  return test_gpu::run("audio_vae_decode", [] {
     const char* env = std::getenv("H3_AUDIO_VAE");
     const char* models_env = std::getenv("H3_MODELS");
     const char* home = std::getenv("HOME");

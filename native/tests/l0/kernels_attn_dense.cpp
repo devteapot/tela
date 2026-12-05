@@ -194,8 +194,7 @@ int verify_case(attn::Path path, const Case& c, const fs::path& oracle_file, con
 }  // namespace
 
 int main() {
-  return check::run("kernels_attn_dense", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_attn_dense", [] {
     const gpu::Facts facts = gpu::read(0);
     if (!fs::exists(goldens)) throw check::Skip{goldens.string() + " is missing (attn-1's goldens)"};
     int failed = 0;

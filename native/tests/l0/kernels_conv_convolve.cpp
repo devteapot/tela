@@ -389,8 +389,7 @@ Result run(const Case& c, const Host& h, const Oracle& with, const Oracle& witho
 }  // namespace
 
 int main() {
-  return check::run("kernels_conv_convolve", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_conv_convolve", [] {
     cudaDeviceProp prop{};
     CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
     if (prop.major < 8) throw check::Skip{"needs compute capability 8.0"};

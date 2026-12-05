@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "embed_test.h"
@@ -150,7 +150,7 @@ int test_step(const Safetensors& request, const Safetensors& steps, const Safete
 }  // namespace
 
 int main() {
-  return check::run("kernels_embed_golden", [] {
+  return test_gpu::run("kernels_embed_golden", [] {
     const double bar = spread_bar();
     const std::filesystem::path checkpoint = check::checkpoint();
     const Safetensors request(check::data("p01/crush-05mp/request.safetensors")), steps(check::data("p01/crush-05mp/steps.safetensors")),

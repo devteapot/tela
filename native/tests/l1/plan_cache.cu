@@ -69,8 +69,7 @@ double measure_stream_ms(cudaStream_t stream, auto&& work) {
 }  // namespace
 
 int main() {
-  return check::run("plan_cache", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("plan_cache", [] {
     cudaStream_t compute = nullptr;
     CUDA_CHECK(cudaStreamCreate(&compute));
 

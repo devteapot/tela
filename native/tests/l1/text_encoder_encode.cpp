@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "../text_encoder_test.h"
 #include "core/check.h"
 #include "models/qwen3vl/qwen3vl.h"
@@ -146,7 +146,7 @@ void run_case(const char* name, Encoder& encoder, cudaStream_t stream) {
 }  // namespace
 
 int main() {
-  return check::run("text_encoder_encode", [] {
+  return test_gpu::run("text_encoder_encode", [] {
     auto encoder = open(te_test::checkpoint(), te_test::repo("native/assets/qwen2-tokenizer"));
     cudaStream_t stream;
     CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));

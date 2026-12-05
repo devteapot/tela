@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "gpu/profile.h"
 #include "kernels/conv/conv.h"
@@ -328,9 +328,7 @@ void run_case(const Case& c, bool is_small, const std::vector<std::pair<std::str
 }  // namespace
 
 int main(int argc, char** argv) {
-  return check::run("kernels_conv_prepare", [&] {
-    int count = 0;
-    if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("kernels_conv_prepare", [&] {
     const bool is_small = argc > 1 && std::string(argv[1]) == "small";
 
     constexpr Pad same{2, 1, 1, 1, 1}, down{2, 0, 1, 0, 1}, sheet{0, 1, 1, 1, 1};

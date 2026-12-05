@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "engine/media.h"
@@ -64,9 +64,7 @@ constexpr Case k_cases[] = {
 }  // namespace
 
 int main() {
-  return check::run("vae_image_decode", [] {
-    int count = 0;
-    if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("vae_image_decode", [] {
 
     const fs::path ab_dir = check::data("tmp/r11_degrid/ab_out");
     const fs::path official_vae = check::model("vae/minimax_h3_image_vae_fp16.safetensors");

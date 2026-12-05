@@ -11,8 +11,7 @@
 using namespace h3;
 
 int main() {
-  return check::run("gpu_read", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("gpu_read", [] {
     const gpu::Facts facts = gpu::read(0);
 
     std::string line;

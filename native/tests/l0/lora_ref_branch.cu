@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/config.h"
 #include "core/safetensors.h"
@@ -25,7 +25,9 @@ namespace {
 
 fs::path find_lora() {
   if (const std::string env = h3::os::env_var("H3_CODECOPSD_LORA"); !env.empty() && fs::exists(env)) return env;
-  const fs::path p = check::models_dir() / "loras/codecopsd_minimax_h3_ref2va.safetensors";
+  const fs::path root = check::models_dir();
+  if (root.empty()) return {};
+  const fs::path p = root / "loras/codecopsd_minimax_h3_ref2va.safetensors";
   return fs::exists(p) ? p : fs::path{};
 }
 
@@ -96,12 +98,9 @@ void check_bit_identical_rows(const std::vector<__nv_bfloat16>& a, const std::ve
 }  // namespace
 
 int main() {
-  try {
+  return test_gpu::run("lora_ref_branch", [] {
     const fs::path lora_path = find_lora();
-    if (lora_path.empty()) {
-      std::printf("SKIP: codecopsd_minimax_h3_ref2va.safetensors not found\n");
-      return 77;
-    }
+    if (lora_path.empty()) throw check::Skip{"codecopsd_minimax_h3_ref2va.safetensors not found"};
 
     constexpr int rows = 24, ref_begin = 8, ref_end = 18, ref_rows = ref_end - ref_begin;
     constexpr int inner = heads * head_dim;  // 7168
@@ -282,9 +281,5 @@ int main() {
     cudaFree(d_scratch);
     cudaStreamDestroy(stream);
     std::printf("PASS: lora_ref_branch (block 0, block 49 K/V-only, non-ref bit-identical, 4-block double-buffer)\n");
-    return 0;
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "lora_ref_branch: %s\n", e.what());
-    return 1;
-  }
+  });
 }

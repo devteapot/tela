@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/safetensors.h"
 #include "engine/request.h"
 #include "h3/engine.h"
@@ -50,7 +50,7 @@ void set_opts(h3_engine* engine, std::initializer_list<const char*> kvs) {
 }  // namespace
 
 int main() {
-  return check::run("model_reuse", [] {
+  return test_gpu::run("model_reuse", [] {
     const fs::path ckpt = check::checkpoint();
     const fs::path models = ckpt.parent_path().parent_path();
     const fs::path req_path = check::data("p01/crush-05mp/request.safetensors");

@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "kernels/norm/norm.h"
@@ -175,7 +175,7 @@ void check_project(const Golden& g, const Safetensors& checkpoint, const std::ve
 }  // namespace
 
 int main() {
-  return check::run("kernels_norm_golden", [] {
+  return test_gpu::run("kernels_norm_golden", [] {
     const std::filesystem::path golden_dir = check::data("p01/crush-05mp");
     const std::filesystem::path checkpoint_path = check::checkpoint();
     std::ifstream spread_file(check::data("S1-01/published/spread-3090.json"));

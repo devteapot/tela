@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "kernels/norm/norm.h"
 
@@ -228,9 +228,7 @@ void check_rows(const Rows& c) {
 }  // namespace
 
 int main() {
-  return check::run("kernels_norm", [] {
-    int count = 0;
-    if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("kernels_norm", [] {
     for (int n : {1, 2, 4, 12}) check_project(n, 96768, 100 + n);
     check_project(3, 1000, 7);
     for (int mods : {1, 2, 3, 5, 12}) check_rows({.rows = 3000 + 37 * mods, .mods = mods, .stride = 6 * width, .is_plain = false, .seed = 200u + mods});

@@ -297,6 +297,11 @@ struct HudRelay {
   }
 };
 
+struct RelayDetach {
+  h3_engine* handle = nullptr;
+  ~RelayDetach() { if (handle) h3_set_progress(handle, nullptr, nullptr); }
+};
+
 h3_outputs render_with_hud(const Engine& engine, const h3_inputs& inputs, const std::string& name,
                            HudDetachGuard& open_guard, bool& had_preview,
                            const cli::output_name::Spec* out_spec = nullptr,
@@ -306,6 +311,7 @@ h3_outputs render_with_hud(const Engine& engine, const h3_inputs& inputs, const 
     open_guard.hud->set_output_name(name);
     HudRelay relay{open_guard.hud.get(), out_spec, preview_fields ? *preview_fields : cli::output_name::Fields{}};
     if (out_spec && preview_fields) h3_set_progress(engine.handle, HudRelay::callback, &relay);
+    const RelayDetach detach_relay{out_spec && preview_fields ? engine.handle : nullptr};
     const h3_outputs out = engine.render(inputs);
     open_guard.finish();
     return out;

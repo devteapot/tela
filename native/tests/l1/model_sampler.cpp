@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "models/h3/dit.h"
@@ -63,7 +63,7 @@ void expect(const char* what, int step, const Distance& d) {
 }  // namespace
 
 int main() {
-  return check::run("model_sampler", [] {
+  return test_gpu::run("model_sampler", [] {
     const Safetensors captured(check::data("p01/crush-05mp/request.safetensors"));
     const Safetensors steps(check::data("p01/crush-05mp/steps.safetensors"));
 

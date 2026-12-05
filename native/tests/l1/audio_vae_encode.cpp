@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "models/h3/audio_vae.h"
@@ -45,7 +45,7 @@ std::size_t bit_diffs(const std::vector<float>& a, const std::vector<float>& b) 
 }  // namespace
 
 int main() {
-  return check::run("audio_vae_encode", [] {
+  return test_gpu::run("audio_vae_encode", [] {
     const Safetensors oracle(check::data("vae5/audio_oracle.safetensors")), reference(check::data("vae5/audio_reference.safetensors"));
     const std::string env = h3::os::env_var("H3_AUDIO_VAE");
     const std::filesystem::path weights =

@@ -221,8 +221,7 @@ void test_h3_width_and_guards(cudaStream_t stream) {
 }
 
 int main() {
-  return check::run("kernels_linear_calibrate_int4", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_linear_calibrate_int4", [] {
     if (!gpu::supported(Format::int4, gpu::read(0))) throw check::Skip{"unsupported GPU"};
     const auto stream = gpu::Stream::create(false);
     test_blowup_regression(stream);

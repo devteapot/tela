@@ -580,8 +580,7 @@ void test_golden_files() {
 }  // namespace
 
 int main() {
-  return check::run("kernels_flash", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_flash", [] {
     const auto facts = gpu::read(0);
     std::printf("GPU cc=%d sms=%d smem_per_sm=%zu KB\n", facts.cc, facts.sms, facts.smem_per_sm / 1024);
 

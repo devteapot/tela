@@ -698,8 +698,7 @@ void test_synthetic_engine_and_guards(cudaStream_t stream) {
 }
 
 int main() {
-  return check::run("kernels_hessian_gptq", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_hessian_gptq", [] {
     cudaStream_t stream = nullptr;
     CUDA_CHECK(cudaStreamCreate(&stream));
 

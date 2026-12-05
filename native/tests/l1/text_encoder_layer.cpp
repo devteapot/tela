@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "../text_encoder_test.h"
 #include "core/arena.h"
 #include "core/check.h"
@@ -87,7 +87,7 @@ void run_case(const char* name, const Host& host, cudaStream_t stream) {
 }  // namespace
 
 int main() {
-  return check::run("text_encoder_layer", [] {
+  return test_gpu::run("text_encoder_layer", [] {
     const Safetensors file(te_test::checkpoint());
     const Host host = load(file);
     cudaStream_t stream;

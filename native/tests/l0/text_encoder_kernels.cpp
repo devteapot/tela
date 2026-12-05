@@ -69,8 +69,7 @@ void check_rms_norm_quantize_int8(Rng& rng, int rows) {
 }
 
 int main() {
-  return check::run("text_encoder_kernels", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("text_encoder_kernels", [] {
     Rng rng(0x51573356ULL);
     for (int rows : {1, 17, 128, 300}) check_rms_norm_quantize_int8(rng, rows);
   });

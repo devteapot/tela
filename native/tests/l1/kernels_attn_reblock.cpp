@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "kernels/attn/spark/reblock.h"
@@ -129,7 +129,7 @@ Verdict forced(const std::vector<float>& margin, int slot, int tokens) {
 }  // namespace
 
 int main() {
-  return check::run("plan_reblock", [] {
+  return test_gpu::run("plan_reblock", [] {
     const char* variant_env = std::getenv("H3_FACTOR");
     const std::string variant = variant_env ? variant_env : "factor8";
     std::vector<Case> cases;

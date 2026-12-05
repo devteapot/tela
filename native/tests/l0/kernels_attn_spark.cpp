@@ -116,8 +116,7 @@ CompareStats compare(const Case& c, const Safetensors& file) {
 }  // namespace
 
 int main() {
-  return check::run("kernels_attn_spark", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_attn_spark", [] {
     const gpu::Facts facts = gpu::read(0);
     const bool use_fp8 = facts.cc >= 89;
     const double rel_bar = use_fp8 ? 2.5e-2 : 2.5e-3;

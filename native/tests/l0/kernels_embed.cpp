@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "embed_test.h"
 #include "core/check.h"
 #include "core/safetensors.h"
@@ -136,7 +136,7 @@ std::uint64_t fnv1a(const std::vector<unsigned char>& bytes) {
 }  // namespace
 
 int main() {
-  return check::run("kernels_embed", [] {
+  return test_gpu::run("kernels_embed", [] {
     const h3::Safetensors cases(check::data("p07/cases.safetensors"));
     Run run;
     test_patchify(run, cases);

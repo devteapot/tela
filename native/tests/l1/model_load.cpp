@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "gpu/profile.h"
 #include "int8_oracle.h"
@@ -257,9 +257,7 @@ void check_shape_errors(model::Model& model, const Safetensors& checkpoint, cons
 }  // namespace
 
 int main() {
-  return check::run("model_load", [] {
-    int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("model_load", [] {
     for (const auto& path : {pika, slider})
       if (!std::filesystem::exists(path)) throw check::Skip{"missing " + path.string()};
     const std::filesystem::path file = check::checkpoint();

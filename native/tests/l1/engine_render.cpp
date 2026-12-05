@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/arena.h"
 #include "core/check.h"
 #include "core/safetensors.h"
@@ -66,7 +66,7 @@ double rel_l2(const A* a, const B* b, std::size_t n) {
 }  // namespace
 
 int main() {
-  return check::run("engine_render", [] {
+  return test_gpu::run("engine_render", [] {
     const fs::path models = find_models();
     const fs::path sheet_path = check::data("S1-01/input/sheet.png");
     const fs::path crush_video = find_input_video("crush-guide-3s.mp4");

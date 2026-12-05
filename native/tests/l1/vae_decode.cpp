@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "vae_seam_metric.h"
 #include "core/check.h"
 #include "core/safetensors.h"
@@ -209,7 +209,7 @@ std::filesystem::path find_vae_int8() {
 }  // namespace
 
 int main() {
-  return check::run("vae_decode", [] {
+  return test_gpu::run("vae_decode", [] {
     {
       const auto ty = vae::split_tiles(1312, 32);
       const auto tx = vae::split_tiles(736, 32);

@@ -34,6 +34,14 @@ inline void require_cuda() {
   if (cudaGetDeviceCount(&devices) != cudaSuccess || devices <= 0) throw check::Skip{"no CUDA device"};
 }
 
+template <class Fn>
+inline int run(const char* name, Fn&& fn) {
+  return check::run(name, [&] {
+    require_cuda();
+    fn();
+  });
+}
+
 template <class T>
 inline std::vector<T> download_vec(const void* dev_ptr, std::size_t count, cudaStream_t stream = 0) {
   std::vector<T> host(count);

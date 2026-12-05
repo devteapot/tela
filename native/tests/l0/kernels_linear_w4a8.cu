@@ -170,8 +170,7 @@ void check_swiglu_quantize_branch(Rng& rng, int m, int k_fc1, int n_half, int n_
 }
 
 int main() {
-  return check::run("kernels_linear_w4a8", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_linear_w4a8", [] {
     Rng rng(0x57413438ULL);
     for (int m : {1, 17, 255, 513}) check_plain(rng, m, 256, 512, 32, 256, false, m == 17);
     check_plain(rng, 4096, 512, 512, 32, 256, true);

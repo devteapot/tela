@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "engine/request.h"
@@ -85,7 +85,7 @@ void put_block(Heap& heap, const Safetensors& merged, const Safetensors& checkpo
 }  // namespace
 
 int main() {
-  return check::run("model_block", [] {
+  return test_gpu::run("model_block", [] {
     const std::filesystem::path tables_dump = check::data(references[0].dump);
     const model::Request request = engine::read_request(check::data("p01/crush-05mp/request.safetensors"));
     const Safetensors merged(check::data("p01/crush-05mp/weights.safetensors")), checkpoint(check::checkpoint());

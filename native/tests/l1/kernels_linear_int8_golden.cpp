@@ -1,4 +1,4 @@
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "int8_oracle.h"
@@ -49,9 +49,7 @@ std::vector<double> to_double(const __nv_bfloat16* row, std::int64_t cols) {
 }  // namespace
 
 int main() {
-  return check::run("kernels_linear_int8_golden", [] {
-    int devices = 0;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) throw check::Skip{"no CUDA device"};
+  return test_gpu::run("kernels_linear_int8_golden", [] {
     const Safetensors ops(check::data(std::string(capture) + "/ops-step0.safetensors"));
     const Safetensors weights(check::data(std::string(capture) + "/weights.safetensors"));
     std::ifstream spread_file(check::data("S1-01/published/spread-3090.json"));

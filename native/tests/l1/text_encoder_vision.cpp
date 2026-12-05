@@ -1,3 +1,4 @@
+#include "test_gpu_utils.h"
 #include "../text_encoder_test.h"
 #include "core/check.h"
 #include "core/ring.h"
@@ -220,7 +221,7 @@ void run_case(const char* name, const Host& host, cudaStream_t stream) {
 }  // namespace
 
 int main() {
-  return check::run("text_encoder_vision", [] {
+  return test_gpu::run("text_encoder_vision", [] {
     const Safetensors checkpoint(te_test::checkpoint());
     const Host host = load(checkpoint);
     cudaStream_t stream;

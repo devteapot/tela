@@ -152,8 +152,7 @@ void test_real_checkpoint(const std::filesystem::path& ckpt_path, bool break_lor
 }
 
 int main(int argc, char** argv) {
-  return check::run("kernels_linear_int4", [&] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_linear_int4", [&] {
     bool break_lora = false, break_nibble = false, break_sq = false;
     const char* ckpt_env = std::getenv("H3_W4A4_CKPT");
     std::filesystem::path ckpt_path = ckpt_env ? std::filesystem::path(ckpt_env) : std::filesystem::path{};

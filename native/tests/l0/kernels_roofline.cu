@@ -1,3 +1,4 @@
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/math.h"
 #include "gpu/profile.h"
@@ -604,17 +605,10 @@ linear::Weight make_int4_device_weight(DevMem& mem, int rows, int cols, int rank
 }  // namespace
 
 int main(int argc, char** argv) {
-  int n_dev = 0;
-  if (cudaGetDeviceCount(&n_dev) != cudaSuccess || n_dev == 0) {
-    std::printf("skip: no CUDA device\n");
-    return 77;
-  }
-  cudaDeviceProp prop{};
-  CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
-  if (prop.major < 8) {
-    std::printf("skip: requires sm_80+\n");
-    return 77;
-  }
+  return test_gpu::run("kernels_roofline", [&] {
+    cudaDeviceProp prop{};
+    CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
+    if (prop.major < 8) throw check::Skip{"requires sm_80+"};
 
   std::string filter;
   for (int i = 1; i < argc; ++i) {
@@ -1213,5 +1207,5 @@ int main(int argc, char** argv) {
                 r.cold_tops, r.ref_label.c_str(), r.ref_sol, r.pct_tc_sol);
   }
   std::printf("\n");
-  return 0;
+  });
 }

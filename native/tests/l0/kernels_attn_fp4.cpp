@@ -312,8 +312,7 @@ void test_spark_accuracy(int heads, int rows, int video_tokens) {
 }
 
 int main() {
-  return check::run("kernels_attn_fp4", [] {
-    test_gpu::require_cuda();
+  return test_gpu::run("kernels_attn_fp4", [] {
     const gpu::Facts facts = gpu::read(0);
     if (!gpu::supported(attn::Path::mma_fp4, facts))
       throw check::Skip{"mma_fp4 requires Blackwell sm_120/sm_121 (detected sm_" + std::to_string(facts.cc) + ")"};

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "check.h"
+#include "test_gpu_utils.h"
 #include "core/check.h"
 #include "core/safetensors.h"
 #include "kernels/linear/linear.h"
@@ -114,7 +114,7 @@ void check_activation(const h3::Safetensors& ops, double bar) {
 }  // namespace
 
 int main() {
-  return check::run("kernels_linear_bf16_golden", [] {
+  return test_gpu::run("kernels_linear_bf16_golden", [] {
     const auto ops_file = check::data("p01/crush-05mp/ops-step2.safetensors");
     const auto weights_file = check::data("p01/crush-05mp/weights.safetensors");
     const auto spread_file = check::data("S1-01/published/spread-3090.json");
