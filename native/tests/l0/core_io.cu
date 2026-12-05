@@ -5,6 +5,7 @@
 #include "core/heap.h"
 #include "core/os.h"
 #include "core/pinned_uploader.h"
+#include "test_gpu_utils.h"
 
 #include <cuda_runtime.h>
 
@@ -332,6 +333,7 @@ void run_cached_retry(const fs::path& path, const std::vector<std::uint8_t>& ref
 
 int main() {
   return check::run("core_io", [] {
+    test_gpu::require_cuda();
     constexpr std::size_t k_file_bytes = (std::size_t(73) << 20) + 123;
     std::vector<std::uint8_t> ref(k_file_bytes);
     for (std::size_t i = 0; i < k_file_bytes; ++i) {

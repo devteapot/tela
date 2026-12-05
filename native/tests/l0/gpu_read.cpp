@@ -1,8 +1,8 @@
-// gpu::read on the real card against nvidia-smi.
 #include "check.h"
 #include "core/check.h"
 #include "core/os.h"
 #include "gpu/profile.h"
+#include "test_gpu_utils.h"
 
 #include <cstdio>
 #include <iostream>
@@ -12,6 +12,7 @@ using namespace h3;
 
 int main() {
   return check::run("gpu_read", [] {
+    test_gpu::require_cuda();
     const gpu::Facts facts = gpu::read(0);
 
     std::string line;
