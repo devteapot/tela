@@ -92,7 +92,7 @@ bool is_fp8(cudaDataType t) {
 }
 
 bool try_pin_config(cublasLtHandle_t lt, const Descs& d, const cublasLtMatmulHeuristicResult_t* heur, int found,
-                    std::size_t ws_bytes, int tile, int stages, cublasLtMatmulAlgo_t& out) {
+                    std::size_t ws_bytes, int tile, int stages, cublasLtMatmulAlgo_t& out, int swizzle = -1) {
   for (int i = 0; i < found; ++i) {
     if (heur[i].state != CUBLAS_STATUS_SUCCESS) continue;
     cublasLtMatmulAlgo_t cand = heur[i].algo;
@@ -104,6 +104,12 @@ bool try_pin_config(cublasLtHandle_t lt, const Descs& d, const cublasLtMatmulHeu
         cublasLtMatmulAlgoConfigSetAttribute(&cand, CUBLASLT_ALGO_CONFIG_STAGES_ID, &stages, sizeof(stages)) !=
             CUBLAS_STATUS_SUCCESS)
       continue;
+    if (swizzle >= 0) {
+      const std::uint32_t swz = static_cast<std::uint32_t>(swizzle);
+      if (cublasLtMatmulAlgoConfigSetAttribute(&cand, CUBLASLT_ALGO_CONFIG_CTA_SWIZZLING, &swz, sizeof(swz)) !=
+          CUBLAS_STATUS_SUCCESS)
+        continue;
+    }
     cublasLtMatmulHeuristicResult_t chk{};
     if (cublasLtMatmulAlgoCheck(lt, d.op, d.w, d.x, d.y, d.y, &cand, &chk) == CUBLAS_STATUS_SUCCESS &&
         chk.state == CUBLAS_STATUS_SUCCESS && chk.workspaceSize <= ws_bytes) {
@@ -196,6 +202,31 @@ bool select_algo(cublasLtHandle_t lt, int sm, const DenseGemm& g, const Descs& d
       try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_32x5, out);
     } else if (is_fp8(g.ab_type)) {
       try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out);
+    }
+  } else if (sm >= 120) {
+    if (g.ab_type == CUDA_R_16F) {
+      if (g.k <= 1024) {
+        if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x6,
+                            out) &&
+            !try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x5,
+                            out))
+          try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out);
+      } else {
+        if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_64x3,
+                            out))
+          try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out);
+      }
+    } else if (g.ab_type == CUDA_R_16BF) {
+      const int swizzle = (g.k <= 1024) ? 1 : -1;
+      if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out,
+                          swizzle) &&
+          !try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_32x5, out,
+                          swizzle) &&
+          swizzle >= 0) {
+        if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3,
+                            out))
+          try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_32x5, out);
+      }
     }
   }
   return true;

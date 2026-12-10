@@ -1,0 +1,7 @@
+# NVIDIA DGX Spark (GB10, sm_121a, 119.6 GiB UMA) lossless resident preset
+residency=keep
+preload-codecs=on
+cuda-graph=auto
+encode-cache=on
+quant=attn=fp8
+spark=on
