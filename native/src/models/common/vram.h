@@ -43,9 +43,8 @@ constexpr std::size_t usable_from_uma_free(std::size_t cuda_free_bytes, std::siz
   const std::size_t avail = host.total_bytes > 0
                                 ? std::min(uma_total, std::min(host.available_bytes, host.commit_available_bytes))
                                 : cuda_free_bytes;
-  const std::size_t reclaimable_free = sat_sub(avail, headroom);
-  const std::size_t free_bytes = std::max(cuda_free_bytes, reclaimable_free);
-  const std::size_t max_hw = std::max(cuda_free_bytes, sat_sub(uma_total, headroom));
+  const std::size_t free_bytes = host.total_bytes > 0 ? sat_sub(avail, headroom) : cuda_free_bytes;
+  const std::size_t max_hw = host.total_bytes > 0 ? sat_sub(uma_total, headroom) : cuda_total_bytes;
   const std::size_t hw =
       uma_total > 0 ? std::min(sat_add(free_bytes, owned_bytes), max_hw) : sat_add(free_bytes, owned_bytes);
   const std::size_t raw = cap_bytes > 0 ? std::min(hw, sat_sub(cap_bytes, k_ctx_overhead_bytes)) : hw;

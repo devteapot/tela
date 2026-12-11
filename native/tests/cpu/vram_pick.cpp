@@ -215,7 +215,7 @@ void check_usable_from_uma_free() {
     prev_headroom = h;
   }
 
-  const h3::os::HostMemInfo warm_spark{k_spark_total, 100 * GiB, 100 * GiB, 0};
+  const tela::os::HostMemInfo warm_spark{k_spark_total, 100 * GiB, 100 * GiB, 0};
   const std::size_t warm_budget = vram::usable_from_uma_free(20 * GiB, k_spark_total, warm_spark, 0, 0, 0);
   const std::size_t naive_budget = vram::usable_from_free(20 * GiB, 0, false, 0, 0, 0);
   require(warm_budget == vram::budget_from_raw(100 * GiB - k_spark_headroom),
@@ -234,33 +234,36 @@ void check_usable_from_uma_free() {
           "warm Spark UMA keeps text encoder + 50/50 DiT resident with zero evictions");
   require(naive_pick.index < 0, "MemFree-only 20 GiB budget falsely forces text eviction / parking");
 
-  const h3::os::HostMemInfo tight_spark{k_spark_total, 12 * GiB, 12 * GiB, 0};
+  const tela::os::HostMemInfo tight_spark{k_spark_total, 12 * GiB, 12 * GiB, 0};
   const std::size_t tight_budget = vram::usable_from_uma_free(4 * GiB, k_spark_total, tight_spark, 0, 0, 0);
   require(tight_budget == vram::budget_from_raw(12 * GiB - k_spark_headroom),
           "tight UMA host must reserve full OS headroom to prevent GB10 kernel freeze");
   require(tight_budget < 5 * GiB && tight_budget > 3 * GiB, "tight 12 GiB UMA leaves >7 GiB OS headroom");
 
-  const h3::os::HostMemInfo critical_spark{k_spark_total, 6 * GiB, 6 * GiB, 0};
+  const tela::os::HostMemInfo cold_16g{16 * GiB, 13 * GiB, 13 * GiB, 0};
+  require(vram::usable_from_uma_free(13 * GiB, 16 * GiB, cold_16g, 0, 0, 0) ==
+              vram::budget_from_raw(13 * GiB - vram::uma_os_headroom_bytes(16 * GiB)),
+          "cold-boot tight UMA must still reserve full OS headroom even when cuda_free equals avail");
+
+  const tela::os::HostMemInfo critical_spark{k_spark_total, 6 * GiB, 6 * GiB, 0};
   require(vram::usable_from_uma_free(0, k_spark_total, critical_spark, 0, 0, 0) == 0,
           "critically tight UMA saturates cleanly to 0 below OS headroom when cuda_free is 0");
-  require(vram::usable_from_uma_free(2 * GiB, k_spark_total, critical_spark, 0, 0, 0) ==
-              vram::budget_from_raw(2 * GiB),
-          "UMA keeps cuda_free_bytes floor when reclaimable host memory falls below OS headroom");
+  require(vram::usable_from_uma_free(2 * GiB, k_spark_total, critical_spark, 0, 0, 0) == 0,
+          "critically tight UMA reserves OS headroom even when cuda_free is non-zero");
 
-  const h3::os::HostMemInfo commit_clamped{k_spark_total, 90 * GiB, 40 * GiB, 0};
+  const tela::os::HostMemInfo commit_clamped{k_spark_total, 90 * GiB, 40 * GiB, 0};
   require(vram::usable_from_uma_free(20 * GiB, k_spark_total, commit_clamped, 0, 0, 0) ==
               vram::budget_from_raw(40 * GiB - k_spark_headroom),
           "UMA clamps to min(available_bytes, commit_available_bytes)");
 
-  const h3::os::HostMemInfo cgroup_capped{24 * GiB, 20 * GiB, 20 * GiB, 0};
-  require(vram::usable_from_uma_free(8 * GiB, k_spark_total, cgroup_capped, 0, 0, 0) ==
+  const tela::os::HostMemInfo cgroup_capped{24 * GiB, 20 * GiB, 20 * GiB, 0};
+  require(vram::usable_from_uma_free(38 * GiB, k_spark_total, cgroup_capped, 0, 0, 0) ==
               vram::budget_from_raw(20 * GiB - vram::uma_os_headroom_bytes(24 * GiB)),
-          "UMA uses reclaimable host/cgroup memory minus headroom when above cuda_free");
+          "UMA clamps to Linux cgroup memory.max even when host-wide cuda_free exceeds cgroup limit");
 
-  const h3::os::HostMemInfo host_budget_1b{1, 0, 0, 0};
-  require(vram::usable_from_uma_free(38 * GiB, k_spark_total, host_budget_1b, 0, 3 * GiB, 0) ==
-              vram::budget_from_raw(3 * GiB - vram::k_ctx_overhead_bytes),
-          "UMA honors cuda_free_bytes floor under 1-byte host RAM budget so cap - ctx remains usable");
+  const tela::os::HostMemInfo host_budget_1b{1, 0, 0, 0};
+  require(vram::usable_from_uma_free(38 * GiB, k_spark_total, host_budget_1b, 0, 3 * GiB, 0) == 0,
+          "UMA respects 1-byte unified host/cgroup budget rather than bypassing via host-wide cuda_free");
 
   const std::size_t max_hw = k_spark_total - k_spark_headroom;
   require(vram::usable_from_uma_free(20 * GiB, k_spark_total, warm_spark, 20 * GiB, 0, 0) ==
@@ -270,7 +273,7 @@ void check_usable_from_uma_free() {
               vram::sat_sub(vram::budget_from_raw(24 * GiB - vram::k_ctx_overhead_bytes), 512 * MiB),
           "UMA honors explicit cap_bytes and fixed_bytes");
 
-  const h3::os::HostMemInfo unknown_host{};
+  const tela::os::HostMemInfo unknown_host{};
   require(vram::usable_from_uma_free(30 * GiB, k_spark_total, unknown_host, 0, 0, 0) ==
               vram::budget_from_raw(30 * GiB),
           "UMA falls back to cuda_free when host_mem_info is unavailable");

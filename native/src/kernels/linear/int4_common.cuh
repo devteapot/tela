@@ -1139,7 +1139,20 @@ __device__ __forceinline__ void issue_bf16_stage_r32(std::uint8_t* stage_base, c
   cp_async_commit();
 }
 
-template <bool IsDualSwiGLU>
+template <bool ConsumerSync256 = true>
+__device__ __forceinline__ void sync_consumers_256() {
+  if constexpr (ConsumerSync256) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
+    asm volatile("bar.sync 1, 256;\n" ::: "memory");
+#else
+    __trap();
+#endif
+  } else {
+    __syncthreads();
+  }
+}
+
+template <bool IsDualSwiGLU, bool ConsumerSync256 = false>
 __device__ __forceinline__ void add_svd_r32(std::uint8_t* smem_raw, const __nv_bfloat16* lora_t,
                                             const __nv_bfloat16* lora_up, int M, int N, int bm, int bn,
                                             float (&acc)[4][8][4]) {
@@ -1148,12 +1161,12 @@ __device__ __forceinline__ void add_svd_r32(std::uint8_t* smem_raw, const __nv_b
   const int wm = warp >> 2, wn = warp & 3;
   issue_bf16_stage_r32<IsDualSwiGLU>(smem_raw, lora_t, lora_up, M, N, 32, 0, bm, bn, tid);
   cp_async_wait<0>();
-  __syncthreads();
+  sync_consumers_256<ConsumerSync256>();
   mma_bf16_stage_r32<IsDualSwiGLU>(smem_raw, wm, wn, lane, acc);
-  __syncthreads();
+  sync_consumers_256<ConsumerSync256>();
 }
 
-template <bool IsDualSwiGLU, bool DoubleBuf = true>
+template <bool IsDualSwiGLU, bool DoubleBuf = true, bool ConsumerSync256 = false>
 __device__ __forceinline__ void add_lowrank_bf16_inline(std::uint8_t* smem_raw, const __nv_bfloat16* mid,
                                                         const __nv_bfloat16* up, int M, int N, int R, int bm, int bn,
                                                         float (&acc)[4][8][4]) {
@@ -1175,9 +1188,9 @@ __device__ __forceinline__ void add_lowrank_bf16_inline(std::uint8_t* smem_raw, 
       } else {
         cp_async_wait<0>();
       }
-      __syncthreads();
+      sync_consumers_256<ConsumerSync256>();
       mma_bf16_stage_r32<IsDualSwiGLU>(smem_raw + st * kStageBytes, wm, wn, lane, acc);
-      __syncthreads();
+      sync_consumers_256<ConsumerSync256>();
       st ^= 1;
     }
   } else {
@@ -1185,9 +1198,9 @@ __device__ __forceinline__ void add_lowrank_bf16_inline(std::uint8_t* smem_raw, 
     for (int rk = 0; rk < R; rk += 32) {
       issue_bf16_stage_r32<IsDualSwiGLU>(smem_raw, mid, up, M, N, R, rk, bm, bn, tid);
       cp_async_wait<0>();
-      __syncthreads();
+      sync_consumers_256<ConsumerSync256>();
       mma_bf16_stage_r32<IsDualSwiGLU>(smem_raw, wm, wn, lane, acc);
-      __syncthreads();
+      sync_consumers_256<ConsumerSync256>();
     }
   }
 }
@@ -1234,7 +1247,7 @@ __device__ __forceinline__ void add_svd_and_branches_smem(std::uint8_t* smem_raw
 }
 
 // Inline with register-selected branch pointers; __noinline__ would spill 512 B acc[4][8][4] to local stack.
-template <bool IsDualSwiGLU, bool DoubleBuf = true>
+template <bool IsDualSwiGLU, bool DoubleBuf = true, bool ConsumerSync256 = false>
 __device__ __forceinline__ void add_branches_bf16(std::uint8_t* smem_raw,
                                                   const SwiGLUBranch (&branches)[kMaxSwiGLUBranches],
                                                   int branch_count, int M, int N, int bm, int bn,
@@ -1253,20 +1266,7 @@ __device__ __forceinline__ void add_branches_bf16(std::uint8_t* smem_raw,
                    : (bi == 1) ? branches[1].rank
                    : (bi == 2) ? branches[2].rank
                                : branches[3].rank;
-    add_lowrank_bf16_inline<IsDualSwiGLU, DoubleBuf>(smem_raw, mid, up, M, N, rank, bm, bn, acc);
-  }
-}
-
-template <bool ConsumerSync256 = true>
-__device__ __forceinline__ void sync_consumers_256() {
-  if constexpr (ConsumerSync256) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
-    asm volatile("bar.sync 1, 256;\n" ::: "memory");
-#else
-    __trap();
-#endif
-  } else {
-    __syncthreads();
+    add_lowrank_bf16_inline<IsDualSwiGLU, DoubleBuf, ConsumerSync256>(smem_raw, mid, up, M, N, rank, bm, bn, acc);
   }
 }
 

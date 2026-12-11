@@ -296,7 +296,7 @@ __global__ void __launch_bounds__(k_gather_threads, 4)
 
   const std::uint64_t pol = l2::policy<l2::Evict::first>();
   const bool v_async =
-      h3::kernels::is_aligned16(src.v) && ((src.row_stride & 7) == 0) && ((src.head_stride & 7) == 0);
+      tela::kernels::is_aligned16(src.v) && ((src.row_stride & 7) == 0) && ((src.head_stride & 7) == 0);
   if (v_async) {
     const int row_sub = tid >> 4, col16 = tid & 15;
     const std::uint32_t smem_v_base = ptx::to_smem(smem.bf16);
@@ -1281,15 +1281,15 @@ void launch_exact_fp4(const Dims& dims, const ExactFp4Params& pm, cudaStream_t s
     if constexpr (PvMode == Fp4PvMode::fp4) {
       constexpr int q_smem_w4 = 4 * (16 * fp4::k_row_bytes + 128);
       constexpr int dense_smem_w4 = (2 * stage_bytes > q_smem_w4) ? (2 * stage_bytes) : q_smem_w4;
-      const bool use_w4 = h3::kernels::device_smem_per_sm() >= mb4 * (dense_smem_w4 + 1024);
+      const bool use_w4 = tela::kernels::device_smem_per_sm() >= mb4 * (dense_smem_w4 + 1024);
       if (use_w4) {
-        h3::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 4, mb4>, true>(dense_smem_w4);
+        tela::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 4, mb4>, true>(dense_smem_w4);
         exact_dense_fp4_kernel<PvMode, 4, mb4>
             <<<dim3(div_up(dense_rows, 4 * 16), dims.heads), 4 * 32, dense_smem_w4, stream>>>(pm);
       } else {
         constexpr int q_smem = 12 * (16 * fp4::k_row_bytes + 128);
         constexpr int dense_smem = (2 * stage_bytes > q_smem) ? (2 * stage_bytes) : q_smem;
-        h3::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 12, 1>, true>(dense_smem);
+        tela::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 12, 1>, true>(dense_smem);
         exact_dense_fp4_kernel<PvMode, 12, 1>
             <<<dim3(div_up(dense_rows, 12 * 16), dims.heads), 12 * 32, dense_smem, stream>>>(pm);
       }
@@ -1304,13 +1304,13 @@ void launch_exact_fp4(const Dims& dims, const ExactFp4Params& pm, cudaStream_t s
       if (use_w4) {
         constexpr int q_smem = 4 * (16 * fp4::k_row_bytes + 128);
         constexpr int dense_smem = (2 * stage_bytes > q_smem) ? (2 * stage_bytes) : q_smem;
-        h3::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 4, mb4>, true>(dense_smem);
+        tela::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 4, mb4>, true>(dense_smem);
         exact_dense_fp4_kernel<PvMode, 4, mb4>
             <<<dim3(div_up(dense_rows, 4 * 16), dims.heads), 4 * 32, dense_smem, stream>>>(pm);
       } else {
         constexpr int q_smem = 8 * (16 * fp4::k_row_bytes + 128);
         constexpr int dense_smem = (2 * stage_bytes > q_smem) ? (2 * stage_bytes) : q_smem;
-        h3::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 8, 2>, true>(dense_smem);
+        tela::kernels::configure_smem<exact_dense_fp4_kernel<PvMode, 8, 2>, true>(dense_smem);
         exact_dense_fp4_kernel<PvMode, 8, 2>
             <<<dim3(div_up(dense_rows, 8 * 16), dims.heads), 8 * 32, dense_smem, stream>>>(pm);
       }
@@ -1318,7 +1318,7 @@ void launch_exact_fp4(const Dims& dims, const ExactFp4Params& pm, cudaStream_t s
     CUDA_CHECK(cudaGetLastError());
   }
   if (dims.sink_first > 0) {
-    h3::kernels::configure_smem<exact_sparse_fp4_kernel<PvMode, 3>, true>(0);
+    tela::kernels::configure_smem<exact_sparse_fp4_kernel<PvMode, 3>, true>(0);
     exact_sparse_fp4_kernel<PvMode, 3><<<dim3(dims.sink_first, dims.heads), k_exact_threads, 0, stream>>>(pm);
     CUDA_CHECK(cudaGetLastError());
   }
@@ -1332,11 +1332,11 @@ void run_spark_fp4_typed(const Source& src, const Dims& dims, const std::int32_t
   const int n_samples = (dims.tiles + k_stride - 1) / k_stride;
   CUDA_CHECK(cudaMemsetAsync(b.v_scale, 0, std::size_t(dims.heads) * head_dim * sizeof(float), stream));
   if (src.input == Input::qkv) {
-    h3::kernels::configure_smem<quantize_q_fp4_spark_kernel<true, PvMode>, true>(0);
+    tela::kernels::configure_smem<quantize_q_fp4_spark_kernel<true, PvMode>, true>(0);
     quantize_q_fp4_spark_kernel<true, PvMode><<<dim3(dims.heads, dims.tiles), k_gather_threads, 0, stream>>>(
         src, b, query_permutation, order, dims.rows, dims.queries, dims.tiles, dims.padded, dims.video_tokens, k_stride);
   } else {
-    h3::kernels::configure_smem<quantize_q_fp4_spark_kernel<false, PvMode>, true>(0);
+    tela::kernels::configure_smem<quantize_q_fp4_spark_kernel<false, PvMode>, true>(0);
     quantize_q_fp4_spark_kernel<false, PvMode><<<dim3(dims.heads, dims.tiles), k_gather_threads, 0, stream>>>(
         src, b, query_permutation, order, dims.rows, dims.queries, dims.tiles, dims.padded, dims.video_tokens, k_stride);
   }
@@ -1345,11 +1345,11 @@ void run_spark_fp4_typed(const Source& src, const Dims& dims, const std::int32_t
       b, dims.rows, dims.tiles, dims.video_tokens, dims.padded, n_samples);
   CUDA_CHECK(cudaGetLastError());
   if (src.input == Input::qkv) {
-    h3::kernels::configure_smem<summarize_kv_fp4_spark_kernel<true, PvMode>, true>(0);
+    tela::kernels::configure_smem<summarize_kv_fp4_spark_kernel<true, PvMode>, true>(0);
     summarize_kv_fp4_spark_kernel<true, PvMode><<<dim3(dims.heads, dims.tiles), k_gather_threads, 0, stream>>>(
         src, b, key_permutation, order, dims.rows, dims.tiles, dims.padded, dims.video_tokens);
   } else {
-    h3::kernels::configure_smem<summarize_kv_fp4_spark_kernel<false, PvMode>, true>(0);
+    tela::kernels::configure_smem<summarize_kv_fp4_spark_kernel<false, PvMode>, true>(0);
     summarize_kv_fp4_spark_kernel<false, PvMode><<<dim3(dims.heads, dims.tiles), k_gather_threads, 0, stream>>>(
         src, b, key_permutation, order, dims.rows, dims.tiles, dims.padded, dims.video_tokens);
   }

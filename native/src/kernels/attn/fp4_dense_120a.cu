@@ -754,7 +754,7 @@ __global__ void __launch_bounds__(Warps * 32, (fp4_min_ctas<PvMode, Warps, Stage
 template <Fp4PvMode PvMode, int Warps, int Stages>
 void launch_fp4(const Fp4Params& p, cudaStream_t stream) {
   constexpr int bytes = fp4_smem_bytes<PvMode, Warps, Stages>;
-  h3::kernels::configure_smem<attend_dense_fp4_kernel<PvMode, Warps, Stages>, true>(bytes);
+  tela::kernels::configure_smem<attend_dense_fp4_kernel<PvMode, Warps, Stages>, true>(bytes);
   const dim3 grid((p.rows + Warps * 16 - 1) / (Warps * 16), p.heads);
   attend_dense_fp4_kernel<PvMode, Warps, Stages><<<grid, Warps * 32, bytes, stream>>>(p);
   CUDA_CHECK(cudaGetLastError());
@@ -805,13 +805,13 @@ void prepare_dense_fp4_120a(const Source& src, const std::int32_t* order, int ro
     reduce_kv_fp4_kernel<Fp4PvMode::fp4><<<heads, head_dim, 0, stream>>>(
         rows, tiles, k_stride, src.input == Input::centred, ops, v_sum_tiles);
     CUDA_CHECK(cudaGetLastError());
-    h3::kernels::configure_smem<quantize_kv_fp4_kernel<Fp4PvMode::fp4>, true>(0);
+    tela::kernels::configure_smem<quantize_kv_fp4_kernel<Fp4PvMode::fp4>, true>(0);
     quantize_kv_fp4_kernel<Fp4PvMode::fp4><<<grid, k_prep_threads, 0, stream>>>(src, order, rows, tiles, ops);
   } else {
     reduce_kv_fp4_kernel<Fp4PvMode::fp8><<<heads, head_dim, 0, stream>>>(
         rows, tiles, k_stride, src.input == Input::centred, ops, nullptr);
     CUDA_CHECK(cudaGetLastError());
-    h3::kernels::configure_smem<quantize_kv_fp4_kernel<Fp4PvMode::fp8>, true>(0);
+    tela::kernels::configure_smem<quantize_kv_fp4_kernel<Fp4PvMode::fp8>, true>(0);
     quantize_kv_fp4_kernel<Fp4PvMode::fp8><<<grid, k_prep_threads, 0, stream>>>(src, order, rows, tiles, ops);
   }
   CUDA_CHECK(cudaGetLastError());

@@ -184,8 +184,6 @@ attend_dec_quant_kernel(const __nv_bfloat16* __restrict__ qkv, const float2* __r
   __shared__ __align__(128) std::uint8_t kv_smem[kStages * 2 * kTileBytes];
   __shared__ float vs_smem[IsFp8 ? 1 : kStages * k_dec_head_dim];
 
-  tela::kernels::pdl_wait();
-
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
   if constexpr (!IsFp8) {
     __trap();
@@ -282,7 +280,7 @@ attend_dec_quant_kernel(const __nv_bfloat16* __restrict__ qkv, const float2* __r
   const float q_sc0 = q_sc_smem[warp * 16 + (lane >> 2)];
   const float q_sc1 = q_sc_smem[warp * 16 + (lane >> 2) + 8];
   __syncthreads();
-  h3::kernels::pdl_wait();
+  tela::kernels::pdl_wait();
 
   const std::int8_t* k_head = bufs.k_i8 + std::size_t(bh) * bufs.s_pad * k_dec_head_dim;
   const std::uint8_t* vt_head = bufs.vt_q + std::size_t(bh) * bufs.s_pad * k_dec_head_dim;
@@ -569,11 +567,11 @@ void launch_dec_attend(const __nv_bfloat16* qkv, const float2* rope, int B, int 
   constexpr int kAttendBr = IsFp8 ? 64 : 128;
   constexpr int kAttendThreads = IsFp8 ? 128 : 256;
   const dim3 agrid(unsigned(div_up(S, kAttendBr)), unsigned(B * k_dec_heads));
-  const bool use_pdl = h3::kernels::device_supports_pdl();
+  const bool use_pdl = tela::kernels::device_supports_pdl();
   ptx::configure_smem<attend_dec_quant_kernel<IsFp8, OutputBf16>, true>(0);
   prepare_kv_dec_quant_kernel<IsFp8><<<pgrid, 256, 0, stream>>>(qkv, rope, S, bufs);
   CUDA_CHECK(cudaGetLastError());
-  CUDA_CHECK(h3::kernels::pdl_launch(attend_dec_quant_kernel<IsFp8, OutputBf16>, agrid, dim3(kAttendThreads), 0, stream,
+  CUDA_CHECK(tela::kernels::pdl_launch(attend_dec_quant_kernel<IsFp8, OutputBf16>, agrid, dim3(kAttendThreads), 0, stream,
                                      use_pdl, qkv, rope, bufs, S, q_out, s_out, s_out_stride, bf16_out));
 }
 

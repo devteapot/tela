@@ -155,7 +155,7 @@ cublasLtHandle_t lt_handle(int device) {
   return created;
 }
 
-bool select_algo(cublasLtHandle_t lt, int sm, const DenseGemm& g, const Descs& d, std::size_t ws_bytes,
+bool select_algo(cublasLtHandle_t lt, int device, int sm, const DenseGemm& g, const Descs& d, std::size_t ws_bytes,
                  cublasLtMatmulAlgo_t& out) {
   PrefGuard pg;
   check_lt(cublasLtMatmulPreferenceCreate(&pg.pref), "cublasLtMatmulPreferenceCreate");
@@ -205,14 +205,19 @@ bool select_algo(cublasLtHandle_t lt, int sm, const DenseGemm& g, const Descs& d
     }
   } else if (sm >= 120) {
     if (g.ab_type == CUDA_R_16F) {
+      int sms = 0;
+      CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+      const bool use_256x128 = sms > 0 && (std::int64_t(g.m) / 256) * (std::int64_t(g.n) / 128) >= sms;
       if (g.k <= 1024) {
-        if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x6,
-                            out) &&
-            !try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x5,
-                            out))
+        if (!use_256x128 ||
+            (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x6,
+                             out) &&
+             !try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_32x5,
+                             out)))
           try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out);
       } else {
-        if (!try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_64x3,
+        if (!use_256x128 ||
+            !try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_256x128, CUBLASLT_MATMUL_STAGES_64x3,
                             out))
           try_pin_config(lt, d, heur, found, ws_bytes, CUBLASLT_MATMUL_TILE_128x128, CUBLASLT_MATMUL_STAGES_64x3, out);
       }
@@ -357,7 +362,7 @@ bool try_dense_gemm(const DenseGemm& g, cudaStream_t stream) {
     make_layout(&d.x, g.ab_type, x_rows, x_cols, ldx, g.stride_x);
     make_layout(&d.y, g.cd_type, g.n, g.m, ldy, g.stride_y);
 
-    created->found = select_algo(lt, sm, g, d, ws_bytes, created->algo);
+    created->found = select_algo(lt, device, sm, g, d, ws_bytes, created->algo);
     if (algo_cache.size() >= k_max_cached_algos) algo_cache.clear();
     entry = created.get();
     algo_cache.emplace(key, std::move(created));

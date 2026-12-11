@@ -439,7 +439,11 @@ __device__ __forceinline__ void resolve_segment(const Args& a, int tile_idx, int
     q_local0 = tile_idx * Br;
     return;
   }
-  if (tid == 0) seg_info[2] = -1;
+  if (tid == 0) {
+    seg_info[0] = 0;
+    seg_info[1] = 0;
+    seg_info[2] = -1;
+  }
   __syncthreads();
   int acc = 0;
   for (int base_s = 0; base_s < a.segment_count; base_s += threads) {
@@ -964,7 +968,7 @@ void run_for_dim(const Args& a, cudaStream_t stream) {
                           a.key_bias == nullptr && a.norm != Norm::rms_weight &&
                           (a.rope == nullptr || a.rope_pairs == 0 || (a.rope_pairs & 1) == 0);
     if (can_fuse) {
-      if (h3::kernels::device_smem_per_sm() >= 2 * smem_bytes_for<64, 8> + 1024) {
+      if (tela::kernels::device_smem_per_sm() >= 2 * smem_bytes_for<64, 8> + 1024) {
         if (a.mask == Mask::causal) launch_fused_d64<8, true, T>(a, stream);
         else launch_fused_d64<8, false, T>(a, stream);
         return;

@@ -45,14 +45,6 @@ struct SmemMain {
   alignas(128) std::uint32_t sB[k_stages][2][k_bn];
 };
 
-struct SmemTmaMain {
-  alignas(128) std::uint8_t A[k_stages][k_bm * k_bk_bytes];
-  alignas(128) std::uint8_t B[k_stages][k_bn * k_bk_bytes];
-  alignas(128) std::uint32_t sA[k_stages][2][k_bm];
-  alignas(128) std::uint32_t sB[k_stages][2][k_bn];
-  alignas(128) std::uint64_t mbar[k_stages];
-};
-
 struct SmemTmaWsMain {
   alignas(128) std::uint8_t A[k_stages][k_bm * k_bk_bytes];
   alignas(128) std::uint8_t B[k_stages][k_bn * k_bk_bytes];
@@ -93,11 +85,6 @@ union SmemUnion {
   SmemEpilogue epi;
 };
 
-union SmemTmaUnion {
-  SmemTmaMain main;
-  SmemEpilogue epi;
-};
-
 union SmemTmaWsUnion {
   SmemTmaWsMain main;
   SmemEpilogue epi;
@@ -114,12 +101,10 @@ union SmemA8WsUnion {
 };
 
 constexpr std::size_t k_smem_bytes = sizeof(SmemUnion);
-constexpr std::size_t k_smem_tma_bytes = sizeof(SmemTmaUnion);
 constexpr std::size_t k_smem_tma_ws_bytes = sizeof(SmemTmaWsUnion);
 constexpr std::size_t k_smem_a8_bytes = sizeof(SmemA8Union);
 constexpr std::size_t k_smem_a8_ws_bytes = sizeof(SmemA8WsUnion);
 static_assert(k_smem_bytes == 82944 && k_smem_bytes >= 24576 && k_smem_bytes <= 101376);
-static_assert(k_smem_tma_bytes == 83072 && k_smem_tma_bytes <= 101376);
 static_assert(k_smem_tma_ws_bytes == 83072 && k_smem_tma_ws_bytes <= 101376);
 static_assert(k_smem_a8_bytes == 92928 && k_smem_a8_bytes <= 101376);
 static_assert(k_smem_a8_ws_bytes == 98560 && k_smem_a8_ws_bytes <= 101376);
@@ -406,22 +391,18 @@ __device__ __forceinline__ void tma_load_1d(void* smem_dst, const void* gmem_src
 #endif
 }
 
-template <bool k_dual, bool UseL2Hint, class SmemMainT>
-__device__ __forceinline__ void issue_fp4_tma_stage(SmemMainT& main, std::uint64_t* mbar, const CUtensorMap* tma_a,
+template <bool k_dual>
+__device__ __forceinline__ void issue_fp4_tma_stage(SmemTmaWsMain& main, std::uint64_t* mbar, const CUtensorMap* tma_a,
                                                     const CUtensorMap* tma_b0, const CUtensorMap* tma_b1,
                                                     const GemmArgs& a, int kt, int st, int bm, int bn, int n_half,
                                                     std::uint32_t sa_bytes, std::uint32_t sb_bytes,
-                                                    std::uint32_t stage_tx_bytes, std::uint64_t pol_b = 0u) {
+                                                    std::uint32_t stage_tx_bytes, std::uint64_t pol_b) {
   const int k_byte = kt * k_bk_bytes;
   const int k64_0 = kt * 2;
   mbarrier_arrive_expect_tx(mbar, stage_tx_bytes);
   tma_load_2d(main.A[st], tma_a, mbar, k_byte, bm);
-  auto load_b = [&](void* dst, const CUtensorMap* desc) {
-    if constexpr (UseL2Hint) tma_load_2d_hint(dst, desc, mbar, k_byte, bn, pol_b);
-    else tma_load_2d(dst, desc, mbar, k_byte, bn);
-  };
-  load_b(main.B[st], tma_b0);
-  if constexpr (k_dual) load_b(main.B[st] + 128 * k_bk_bytes, tma_b1);
+  tma_load_2d_hint(main.B[st], tma_b0, mbar, k_byte, bn, pol_b);
+  if constexpr (k_dual) tma_load_2d_hint(main.B[st] + 128 * k_bk_bytes, tma_b1, mbar, k_byte, bn, pol_b);
   tma_load_1d(main.sA[st][0], a.s_x_u32 + w4a8::detail::wide_off(k64_0, a.s_x_stride, bm), sa_bytes, mbar);
   tma_load_1d(main.sA[st][1], a.s_x_u32 + w4a8::detail::wide_off(k64_0 + 1, a.s_x_stride, bm), sa_bytes, mbar);
   tma_load_1d(main.sB[st][0], a.s_w_u32 + w4a8::detail::wide_off(k64_0, a.s_w_stride, bn), sb_bytes, mbar);
@@ -964,14 +945,14 @@ __device__ __forceinline__ void store_epilogue(__nv_bfloat16* sC, const float (&
                                                int M, int N, int bm, int bn, int tid, int wm, int wn, int gid,
                                                int t4) {
   w4a8::detail::store_epilogue_256<Epilogue == EpilogueKind::dual_swiglu, Epilogue == EpilogueKind::gate, HasBias,
-                                   k_ws>(sC, acc, bias, y, gate, M, N, bm, bn, tid, wm, wn, gid, t4);
+                                   false, k_ws>(sC, acc, bias, y, gate, M, N, bm, bn, tid, wm, wn, gid, t4);
 }
 
-template <bool IsDualSwiGLU, bool HasBranch, bool DoubleBuf = true>
+template <bool IsDualSwiGLU, bool HasBranch, bool DoubleBuf = true, bool k_ws = false>
 __device__ __forceinline__ void add_branches(std::uint8_t* smem_raw, const SwiGLUBranch (&branches)[k_max_branches],
                                              int branch_count, int M, int N, int bm, int bn, float (&acc)[4][8][4]) {
   if constexpr (HasBranch)
-    w4a8::detail::add_branches_bf16<IsDualSwiGLU, DoubleBuf>(smem_raw, branches, branch_count, M, N, bm, bn, acc);
+    w4a8::detail::add_branches_bf16<IsDualSwiGLU, DoubleBuf, k_ws>(smem_raw, branches, branch_count, M, N, bm, bn, acc);
 }
 
 template <EpilogueKind Epilogue, bool HasBias, bool HasBranch = false>
@@ -1106,100 +1087,6 @@ __global__ void __launch_bounds__(k_threads, 1) nvfp4_gemm_kernel(GemmArgs a) {
   store_epilogue<Epilogue, HasBias>(sm.epi.buf, acc, a.bias, a.y, a.gate, a.M, a.N, bm, bn, tid, wm, wn, gid, t4);
 }
 template <EpilogueKind Epilogue, bool HasBias, bool HasBranch = false>
-__global__ void __launch_bounds__(k_threads, 1)
-    nvfp4_gemm_tma_kernel(const __grid_constant__ CUtensorMap tma_a, const __grid_constant__ CUtensorMap tma_b0,
-                          const __grid_constant__ CUtensorMap tma_b1, GemmArgs a) {
-  constexpr bool k_dual = (Epilogue == EpilogueKind::dual_swiglu);
-  extern __shared__ std::uint8_t smem_raw[];
-  SmemTmaUnion& sm = *reinterpret_cast<SmemTmaUnion*>(smem_raw);
-
-  const int n_half = a.N >> 1;
-  const int n_tiles = k_dual ? ((n_half + 127) / 128) : ((a.N + k_bn - 1) / k_bn);
-  const int m_tiles = (a.M + k_bm - 1) / k_bm;
-  int tile_m = 0, tile_n = 0;
-  map_cta_group(blockIdx.x, m_tiles, n_tiles, a.grp_n, tile_m, tile_n);
-
-  const int bm = tile_m * k_bm;
-  const int bn = k_dual ? (tile_n * 128) : (tile_n * k_bn);
-  const auto [tid, warp, lane, wm, wn, gid, t4] = int4::detail::warp_coord<2>();
-  const int num_k_tiles = a.K / k_bk;
-
-  const std::uint32_t sa_bytes = static_cast<std::uint32_t>(min(k_bm, a.s_x_stride - bm)) * 4u;
-  const std::uint32_t sb_bytes =
-      k_dual ? static_cast<std::uint32_t>(min(128, n_half - bn)) * 4u
-             : static_cast<std::uint32_t>(min(k_bn, a.s_w_stride - bn)) * 4u;
-  const std::uint32_t stage_tx_bytes =
-      static_cast<std::uint32_t>(k_bm * k_bk_bytes + k_bn * k_bk_bytes) + 2u * sa_bytes + (k_dual ? 4u : 2u) * sb_bytes;
-
-  if (tid == 0) {
-#pragma unroll
-    for (int s = 0; s < k_stages; ++s) mbarrier_init(&sm.main.mbar[s], 1);
-    mbarrier_fence_init();
-  }
-  zero_fp4_tail_scales<k_dual>(sm.main, sa_bytes, sb_bytes, tid);
-  __syncthreads();
-
-  auto issue_tile = [&](int kt, int st) {
-    issue_fp4_tma_stage<k_dual, false>(sm.main, &sm.main.mbar[st], &tma_a, &tma_b0, &tma_b1, a, kt, st, bm, bn, n_half,
-                                       sa_bytes, sb_bytes, stage_tx_bytes);
-  };
-
-  if constexpr (!HasBranch) kernels::pdl_wait();
-
-  float acc[4][8][4];
-  zero_acc(acc);
-
-  std::uint32_t phase_mask = 0u;
-  if (tid == 0) {
-    issue_tile(0, 0);
-    if (num_k_tiles > 1) issue_tile(1, 1);
-    mbarrier_wait_parity(&sm.main.mbar[0], 0u);
-    phase_mask ^= 1u;
-  }
-  __syncthreads();
-
-  // CU_TENSOR_MAP_SWIZZLE_64B matches swizzle64_offset bit-for-bit; XOR 32 switches k_sub 0/1.
-  const int a_off0 = int4::detail::swizzle64_offset(wm * 64 + (lane & 15), lane >> 4);
-  const int b_off0 = int4::detail::swizzle64_offset(
-      w4a8::detail::warp_n_base<k_dual>(wn, 0) + (lane & 7) + ((lane & 16) >> 1), (lane >> 3) & 1);
-  const int sfa_lane = sf_a_row(lane);
-  const int sfb_lane = sf_b_row(lane);
-
-  std::uint32_t fa[4][4], fb[4][4];
-  std::uint32_t sfa[4];
-  std::uint32_t sfb[4][2];
-  load_fp4_stage0<k_dual>(sm.main, wm, wn, a_off0, b_off0, sfa_lane, sfb_lane, fa, sfa, fb, sfb);
-
-  int st = 0;
-#pragma unroll 1
-  for (int kt = 0; kt < num_k_tiles; ++kt) {
-    const int st_nxt = (st == 2) ? 0 : (st + 1);
-    const int st_iss = (st_nxt == 2) ? 0 : (st_nxt + 1);
-    if (tid == 0 && kt + 2 < num_k_tiles) issue_tile(kt + 2, st_iss);
-
-    mma_fp4_ksub<k_dual, 1>(sm.main, st, true, wm, wn, a_off0 ^ 32, b_off0 ^ 32, sfa_lane, sfb_lane, acc, fa, sfa, fb,
-                            sfb);
-    if (tid == 0 && kt + 1 < num_k_tiles) {
-      mbarrier_wait_parity(&sm.main.mbar[st_nxt], (phase_mask >> st_nxt) & 1u);
-      phase_mask ^= (1u << st_nxt);
-    }
-    __syncthreads();
-    mma_fp4_ksub<k_dual, 0>(sm.main, st_nxt, kt + 1 < num_k_tiles, wm, wn, a_off0, b_off0, sfa_lane, sfb_lane, acc, fa,
-                            sfa, fb, sfb);
-    st = st_nxt;
-  }
-  __syncthreads();
-
-  scale_fp4_acc(acc, a.x_scale_2, a.w_scale_2, a.M, bm, wm, gid);
-  if (a.rank == k_default_rank && a.lora_t != nullptr && a.lora_up != nullptr)
-    w4a8::detail::add_svd_r32<k_dual>(smem_raw, a.lora_t, a.lora_up, a.M, a.N, bm, bn, acc);
-  if constexpr (HasBranch) kernels::pdl_wait();
-  add_branches<k_dual, HasBranch>(smem_raw, a.branches, a.branch_count, a.M, a.N, bm, bn, acc);
-
-  store_epilogue<Epilogue, HasBias>(sm.epi.buf, acc, a.bias, a.y, a.gate, a.M, a.N, bm, bn, tid, wm, wn, gid, t4);
-}
-
-template <EpilogueKind Epilogue, bool HasBias>
 __global__ void __launch_bounds__(k_ws_threads, 1)
     nvfp4_gemm_tma_ws_kernel(const __grid_constant__ CUtensorMap tma_a, const __grid_constant__ CUtensorMap tma_b0,
                              const __grid_constant__ CUtensorMap tma_b1, GemmArgs a) {
@@ -1237,7 +1124,7 @@ __global__ void __launch_bounds__(k_ws_threads, 1)
   }
   zero_fp4_tail_scales<k_dual>(sm.main, sa_bytes, sb_bytes, tid);
   __syncthreads();
-  kernels::pdl_wait();
+  if constexpr (!HasBranch) kernels::pdl_wait();
 
   if (warp >= 8) {
     warpgroup_reg_dec<40>();
@@ -1248,8 +1135,8 @@ __global__ void __launch_bounds__(k_ws_threads, 1)
 #pragma unroll 1
       for (int kt = 0; kt < num_k_tiles; ++kt) {
         if (kt >= k_stages) mbarrier_wait_parity(&sm.main.empty[st], ph ^ 1u);
-        issue_fp4_tma_stage<k_dual, true>(sm.main, &sm.main.full[st], &tma_a, &tma_b0, &tma_b1, a, kt, st, bm, bn,
-                                          n_half, sa_bytes, sb_bytes, stage_tx_bytes, pol_b);
+        issue_fp4_tma_stage<k_dual>(sm.main, &sm.main.full[st], &tma_a, &tma_b0, &tma_b1, a, kt, st, bm, bn, n_half,
+                                    sa_bytes, sb_bytes, stage_tx_bytes, pol_b);
         if (++st == k_stages) {
           st = 0;
           ph ^= 1u;
@@ -1296,9 +1183,13 @@ __global__ void __launch_bounds__(k_ws_threads, 1)
     st = st_nxt;
     ph = ph_nxt;
   }
-  sync_consumers_256();
+  sync_consumers_256<true>();
 
   scale_fp4_acc(acc, a.x_scale_2, a.w_scale_2, a.M, bm, wm, gid);
+  if (a.rank == k_default_rank && a.lora_t != nullptr && a.lora_up != nullptr)
+    w4a8::detail::add_svd_r32<k_dual, true>(smem_raw, a.lora_t, a.lora_up, a.M, a.N, bm, bn, acc);
+  if constexpr (HasBranch) kernels::pdl_wait();
+  add_branches<k_dual, HasBranch, true, true>(smem_raw, a.branches, a.branch_count, a.M, a.N, bm, bn, acc);
   store_epilogue<Epilogue, HasBias, true>(sm.epi.buf, acc, a.bias, a.y, a.gate, a.M, a.N, bm, bn, tid, wm, wn, gid, t4);
 }
 
@@ -1610,28 +1501,33 @@ void launch_typed(const Coded& x, const Weight& w, __nv_bfloat16* y, Gate gate, 
     };
     for (int i = 0; i < branch_count; ++i) args.branches[i] = branches[i];
 
-    const int k_bytes = w.cols >> 1;
-    alignas(64) CUtensorMap tma_a{}, tma_b0{}, tma_b1{};
-    bool tma_ok = make_tma_desc_2d_sw64(tma_a, x.codes, x.rows, w.cols, k_a8_bm);
-    if constexpr (k_dual) {
-      const int n_half = w.rows >> 1;
-      tma_ok = tma_ok &&
-               make_tma_desc_2d(tma_b0, w.codes, n_half, k_bytes, 32, 64, CU_TENSOR_MAP_SWIZZLE_NONE) &&
-               make_tma_desc_2d(tma_b1, static_cast<const std::uint8_t*>(w.codes) + std::size_t(n_half) * k_bytes,
-                                n_half, k_bytes, 32, 64, CU_TENSOR_MAP_SWIZZLE_NONE);
+    const bool smem_ok = kernels::device_smem_per_block_optin() >= int(k_smem_a8_ws_bytes);
+    if (smem_ok) {
+      const int k_bytes = w.cols >> 1;
+      alignas(64) CUtensorMap tma_a{}, tma_b0{}, tma_b1{};
+      bool tma_ok = make_tma_desc_2d_sw64(tma_a, x.codes, x.rows, w.cols, k_a8_bm);
+      if constexpr (k_dual) {
+        const int n_half = w.rows >> 1;
+        tma_ok = tma_ok &&
+                 make_tma_desc_2d(tma_b0, w.codes, n_half, k_bytes, 32, 64, CU_TENSOR_MAP_SWIZZLE_NONE) &&
+                 make_tma_desc_2d(tma_b1, static_cast<const std::uint8_t*>(w.codes) + std::size_t(n_half) * k_bytes,
+                                  n_half, k_bytes, 32, 64, CU_TENSOR_MAP_SWIZZLE_NONE);
+      } else {
+        tma_ok = tma_ok && make_tma_desc_2d(tma_b0, w.codes, w.rows, k_bytes, 32, k_a8_bn, CU_TENSOR_MAP_SWIZZLE_NONE);
+      }
+      if (tma_ok) {
+        const int dev =
+            kernels::configure_smem<nvfp4a8_gemm_ws_kernel<Epilogue, HasBias, HasBranch>, true>(int(k_smem_a8_ws_bytes));
+        args.grp_n = pick_a8_grp_n(dev, w.cols);
+        CUDA_CHECK(kernels::pdl_launch(nvfp4a8_gemm_ws_kernel<Epilogue, HasBias, HasBranch>, dim3(grid),
+                                       dim3(k_ws_threads), k_smem_a8_ws_bytes, stream, true, tma_a, tma_b0, tma_b1,
+                                       args));
+        return;
+      }
+      note_tma_fallback("w4a8_tma_desc_failed");
     } else {
-      tma_ok = tma_ok && make_tma_desc_2d(tma_b0, w.codes, w.rows, k_bytes, 32, k_a8_bn, CU_TENSOR_MAP_SWIZZLE_NONE);
+      note_tma_fallback("w4a8_smem_insufficient");
     }
-    if (tma_ok) {
-      const int dev =
-          kernels::configure_smem<nvfp4a8_gemm_ws_kernel<Epilogue, HasBias, HasBranch>, true>(int(k_smem_a8_ws_bytes));
-      args.grp_n = pick_a8_grp_n(dev, w.cols);
-      CUDA_CHECK(kernels::pdl_launch(nvfp4a8_gemm_ws_kernel<Epilogue, HasBias, HasBranch>, dim3(grid),
-                                     dim3(k_ws_threads), k_smem_a8_ws_bytes, stream, true, tma_a, tma_b0, tma_b1,
-                                     args));
-      return;
-    }
-    note_tma_fallback("w4a8_tma_desc_failed");
     const int dev = kernels::configure_smem<nvfp4a8_gemm_kernel<Epilogue, HasBias, HasBranch>, true>(int(k_smem_a8_bytes));
     args.grp_n = pick_a8_grp_n(dev, w.cols);
     CUDA_CHECK(kernels::pdl_launch(nvfp4a8_gemm_kernel<Epilogue, HasBias, HasBranch>, dim3(grid), dim3(k_threads),
@@ -1649,7 +1545,7 @@ void launch_typed(const Coded& x, const Weight& w, __nv_bfloat16* y, Gate gate, 
     };
     for (int i = 0; i < branch_count; ++i) args.branches[i] = branches[i];
 
-    if ((w.cols % k_bk) == 0) {
+    if ((w.cols % k_bk) == 0 && kernels::device_smem_per_block_optin() >= int(k_smem_tma_ws_bytes)) {
       const int k_bytes = w.cols >> 1;
       alignas(64) CUtensorMap tma_a{}, tma_b0{}, tma_b1{};
       bool tma_ok = make_tma_desc_2d_sw64(tma_a, x.codes, x.rows, k_bytes, k_bm);
@@ -1662,22 +1558,12 @@ void launch_typed(const Coded& x, const Weight& w, __nv_bfloat16* y, Gate gate, 
         tma_ok = tma_ok && make_tma_desc_2d_sw64(tma_b0, w.codes, w.rows, k_bytes, k_bn);
       }
       if (tma_ok) {
-        if constexpr (!HasBranch) {
-          if (w.rank == 0) {
-            const int dev = kernels::configure_smem<nvfp4_gemm_tma_ws_kernel<Epilogue, HasBias>, true>(
-                int(k_smem_tma_ws_bytes));
-            args.grp_n = pick_fp4_grp_n(dev, w.cols, n_tiles);
-            CUDA_CHECK(kernels::pdl_launch(nvfp4_gemm_tma_ws_kernel<Epilogue, HasBias>, dim3(grid),
-                                           dim3(k_ws_threads), k_smem_tma_ws_bytes, stream, true, tma_a, tma_b0,
-                                           tma_b1, args));
-            return;
-          }
-        }
-        const int dev =
-            kernels::configure_smem<nvfp4_gemm_tma_kernel<Epilogue, HasBias, HasBranch>, true>(int(k_smem_tma_bytes));
+        const int dev = kernels::configure_smem<nvfp4_gemm_tma_ws_kernel<Epilogue, HasBias, HasBranch>, true>(
+            int(k_smem_tma_ws_bytes));
         args.grp_n = pick_fp4_grp_n(dev, w.cols, n_tiles);
-        CUDA_CHECK(kernels::pdl_launch(nvfp4_gemm_tma_kernel<Epilogue, HasBias, HasBranch>, dim3(grid), dim3(k_threads),
-                                       k_smem_tma_bytes, stream, true, tma_a, tma_b0, tma_b1, args));
+        CUDA_CHECK(kernels::pdl_launch(nvfp4_gemm_tma_ws_kernel<Epilogue, HasBias, HasBranch>, dim3(grid),
+                                       dim3(k_ws_threads), k_smem_tma_ws_bytes, stream, true, tma_a, tma_b0, tma_b1,
+                                       args));
         return;
       }
       note_tma_fallback("fp4_tma_desc_failed");
