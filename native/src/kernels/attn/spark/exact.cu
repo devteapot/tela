@@ -69,8 +69,8 @@ __device__ __forceinline__ float4 load_kb4(const float2* pairs, int off) {
 
 template <bool UseLdg>
 __device__ __forceinline__ void tile_qk_scores(uint32_t sk_base, const uint32_t (&qa)[k_chunks][4],
-                                               const float2* pairs, int lane, float (&p)[k_score_tiles][4],
-                                               float (&bmax)[2]) {
+                                               const float2* pairs, const float (&q_scale)[2], int lane,
+                                               float (&p)[k_score_tiles][4], float (&bmax)[2]) {
   const int qd = lane & 3, r = lane & 7, col = lane >> 3;
   uint32_t b0[4], b1[4];
   ptx::ldsm4(b0, sk_base + ptx::swizzle_xor8(r, col, k_row));
@@ -92,16 +92,18 @@ __device__ __forceinline__ void tile_qk_scores(uint32_t sk_base, const uint32_t 
     ptx::mma_s8_sat(s1, qa[3], b1[2], b1[3]);
     const float4 kb0 = load_kb4<UseLdg>(pairs, nt0 * 8 + qd * 2);
     const float4 kb1 = load_kb4<UseLdg>(pairs, nt1 * 8 + qd * 2);
-    const float o0x = fmaf(-k_i2f_bias, kb0.x, kb0.y), o0z = fmaf(-k_i2f_bias, kb0.z, kb0.w);
-    const float o1x = fmaf(-k_i2f_bias, kb1.x, kb1.y), o1z = fmaf(-k_i2f_bias, kb1.z, kb1.w);
-    p[nt0][0] = fmaf(s32_to_f32_biased(s0[0]), kb0.x, o0x);
-    p[nt0][1] = fmaf(s32_to_f32_biased(s0[1]), kb0.z, o0z);
-    p[nt0][2] = fmaf(s32_to_f32_biased(s0[2]), kb0.x, o0x);
-    p[nt0][3] = fmaf(s32_to_f32_biased(s0[3]), kb0.z, o0z);
-    p[nt1][0] = fmaf(s32_to_f32_biased(s1[0]), kb1.x, o1x);
-    p[nt1][1] = fmaf(s32_to_f32_biased(s1[1]), kb1.z, o1z);
-    p[nt1][2] = fmaf(s32_to_f32_biased(s1[2]), kb1.x, o1x);
-    p[nt1][3] = fmaf(s32_to_f32_biased(s1[3]), kb1.z, o1z);
+    const float s0x = q_scale[0] * kb0.x, s0z = q_scale[0] * kb0.z;
+    const float s1x = q_scale[1] * kb0.x, s1z = q_scale[1] * kb0.z;
+    p[nt0][0] = fmaf(s32_to_f32_biased(s0[0]), s0x, fmaf(-k_i2f_bias, s0x, kb0.y));
+    p[nt0][1] = fmaf(s32_to_f32_biased(s0[1]), s0z, fmaf(-k_i2f_bias, s0z, kb0.w));
+    p[nt0][2] = fmaf(s32_to_f32_biased(s0[2]), s1x, fmaf(-k_i2f_bias, s1x, kb0.y));
+    p[nt0][3] = fmaf(s32_to_f32_biased(s0[3]), s1z, fmaf(-k_i2f_bias, s1z, kb0.w));
+    const float t0x = q_scale[0] * kb1.x, t0z = q_scale[0] * kb1.z;
+    const float t1x = q_scale[1] * kb1.x, t1z = q_scale[1] * kb1.z;
+    p[nt1][0] = fmaf(s32_to_f32_biased(s1[0]), t0x, fmaf(-k_i2f_bias, t0x, kb1.y));
+    p[nt1][1] = fmaf(s32_to_f32_biased(s1[1]), t0z, fmaf(-k_i2f_bias, t0z, kb1.w));
+    p[nt1][2] = fmaf(s32_to_f32_biased(s1[2]), t1x, fmaf(-k_i2f_bias, t1x, kb1.y));
+    p[nt1][3] = fmaf(s32_to_f32_biased(s1[3]), t1z, fmaf(-k_i2f_bias, t1z, kb1.w));
     bmax[0] = fmaxf(bmax[0], fmaxf(fmaxf(p[nt0][0], p[nt0][1]), fmaxf(p[nt1][0], p[nt1][1])));
     bmax[1] = fmaxf(bmax[1], fmaxf(fmaxf(p[nt0][2], p[nt0][3]), fmaxf(p[nt1][2], p[nt1][3])));
   }
@@ -145,12 +147,11 @@ __device__ __forceinline__ void tile_qk_summary_scores(uint32_t sk_base, const u
   }
 }
 
-template <bool is_guarded, bool has_qscale = false>
+template <bool is_guarded>
 __device__ __forceinline__ void tile_softmax_pv_fp8(const float (&p)[k_score_tiles][4], float (&bmax)[2],
-                                                    bool (&has)[2], const float (&q_scale)[2], uint32_t sv_base,
-                                                    int lane, float pv_tau, float (&m_r)[2], float (&l_r)[2],
-                                                    float (&o_acc)[out_tiles][4], uint32_t (&o16)[out_tiles][2],
-                                                    int& acc_n) {
+                                                    bool (&has)[2], uint32_t sv_base, int lane, float pv_tau,
+                                                    float (&m_r)[2], float (&l_r)[2], float (&o_acc)[out_tiles][4],
+                                                    uint32_t (&o16)[out_tiles][2], int& acc_n) {
 #pragma unroll
   for (int off = 1; off <= 2; off <<= 1) {
     bmax[0] = fmaxf(bmax[0], __shfl_xor_sync(0xffffffffu, bmax[0], off));
@@ -159,10 +160,6 @@ __device__ __forceinline__ void tile_softmax_pv_fp8(const float (&p)[k_score_til
       has[0] |= __shfl_xor_sync(0xffffffffu, int(has[0]), off);
       has[1] |= __shfl_xor_sync(0xffffffffu, int(has[1]), off);
     }
-  }
-  if constexpr (has_qscale) {
-    bmax[0] *= q_scale[0];
-    bmax[1] *= q_scale[1];
   }
   const bool need0 = (!is_guarded || has[0]) && (bmax[0] > m_r[0] + pv_tau);
   const bool need1 = (!is_guarded || has[1]) && (bmax[1] > m_r[1] + pv_tau);
@@ -190,23 +187,19 @@ __device__ __forceinline__ void tile_softmax_pv_fp8(const float (&p)[k_score_til
 
   const float ref0 = (is_guarded && !has[0]) ? -3.0e38f : (8.0f - m_r[0]);
   const float ref1 = (is_guarded && !has[1]) ? -3.0e38f : (8.0f - m_r[1]);
-  auto eval_e = [&](float x, int row, float ref) {
-    if constexpr (has_qscale) return ptx::ex2(fmaf(x, q_scale[row], ref));
-    else return ptx::ex2(x + ref);
-  };
   uint32_t pa0[4], pa1[4];
   auto pack_half = [&](int base_n, uint32_t (&pa)[4]) {
-    const float e00 = eval_e(p[base_n + 0][0], 0, ref0), e01 = eval_e(p[base_n + 0][1], 0, ref0);
-    const float e10 = eval_e(p[base_n + 1][0], 0, ref0), e11 = eval_e(p[base_n + 1][1], 0, ref0);
-    const float e20 = eval_e(p[base_n + 2][0], 0, ref0), e21 = eval_e(p[base_n + 2][1], 0, ref0);
-    const float e30 = eval_e(p[base_n + 3][0], 0, ref0), e31 = eval_e(p[base_n + 3][1], 0, ref0);
+    const float e00 = ptx::ex2(p[base_n + 0][0] + ref0), e01 = ptx::ex2(p[base_n + 0][1] + ref0);
+    const float e10 = ptx::ex2(p[base_n + 1][0] + ref0), e11 = ptx::ex2(p[base_n + 1][1] + ref0);
+    const float e20 = ptx::ex2(p[base_n + 2][0] + ref0), e21 = ptx::ex2(p[base_n + 2][1] + ref0);
+    const float e30 = ptx::ex2(p[base_n + 3][0] + ref0), e31 = ptx::ex2(p[base_n + 3][1] + ref0);
     l_r[0] += (e00 + e01) + (e10 + e11) + (e20 + e21) + (e30 + e31);
     pa[0] = ptx::pack_e4m3(e00, e01, e10, e11);
     pa[2] = ptx::pack_e4m3(e20, e21, e30, e31);
-    const float f02 = eval_e(p[base_n + 0][2], 1, ref1), f03 = eval_e(p[base_n + 0][3], 1, ref1);
-    const float f12 = eval_e(p[base_n + 1][2], 1, ref1), f13 = eval_e(p[base_n + 1][3], 1, ref1);
-    const float f22 = eval_e(p[base_n + 2][2], 1, ref1), f23 = eval_e(p[base_n + 2][3], 1, ref1);
-    const float f32 = eval_e(p[base_n + 3][2], 1, ref1), f33 = eval_e(p[base_n + 3][3], 1, ref1);
+    const float f02 = ptx::ex2(p[base_n + 0][2] + ref1), f03 = ptx::ex2(p[base_n + 0][3] + ref1);
+    const float f12 = ptx::ex2(p[base_n + 1][2] + ref1), f13 = ptx::ex2(p[base_n + 1][3] + ref1);
+    const float f22 = ptx::ex2(p[base_n + 2][2] + ref1), f23 = ptx::ex2(p[base_n + 2][3] + ref1);
+    const float f32 = ptx::ex2(p[base_n + 3][2] + ref1), f33 = ptx::ex2(p[base_n + 3][3] + ref1);
     l_r[1] += (f02 + f03) + (f12 + f13) + (f22 + f23) + (f32 + f33);
     pa[1] = ptx::pack_e4m3(f02, f03, f12, f13);
     pa[3] = ptx::pack_e4m3(f22, f23, f32, f33);
@@ -233,11 +226,11 @@ __device__ __forceinline__ void tile_softmax_pv_fp8(const float (&p)[k_score_til
   }
 }
 
-template <bool is_guarded, bool has_qscale = false>
+template <bool is_guarded>
 __device__ __forceinline__ void tile_softmax_pv_int8(const float (&p)[k_score_tiles][4], float (&bmax)[2],
-                                                     bool (&has)[2], const float (&q_scale)[2], uint32_t sv_base,
-                                                     int lane, float pv_tau, float (&m_r)[2], float (&l_r)[2],
-                                                     float (&c_r)[2], float (&o_acc)[out_tiles][4]) {
+                                                     bool (&has)[2], uint32_t sv_base, int lane, float pv_tau,
+                                                     float (&m_r)[2], float (&l_r)[2], float (&c_r)[2],
+                                                     float (&o_acc)[out_tiles][4]) {
 #pragma unroll
   for (int off = 1; off <= 2; off <<= 1) {
     bmax[0] = fmaxf(bmax[0], __shfl_xor_sync(0xffffffffu, bmax[0], off));
@@ -246,10 +239,6 @@ __device__ __forceinline__ void tile_softmax_pv_int8(const float (&p)[k_score_ti
       has[0] |= __shfl_xor_sync(0xffffffffu, int(has[0]), off);
       has[1] |= __shfl_xor_sync(0xffffffffu, int(has[1]), off);
     }
-  }
-  if constexpr (has_qscale) {
-    bmax[0] = fmaxf(bmax[0] * q_scale[0], m_r[0] - 20.f);
-    bmax[1] = fmaxf(bmax[1] * q_scale[1], m_r[1] - 20.f);
   }
   const bool need0 = (!is_guarded || has[0]) && (bmax[0] > m_r[0] + pv_tau);
   const bool need1 = (!is_guarded || has[1]) && (bmax[1] > m_r[1] + pv_tau);
@@ -266,24 +255,20 @@ __device__ __forceinline__ void tile_softmax_pv_int8(const float (&p)[k_score_ti
   m_r[1] = fmaxf(m_r[1], bmax[1]);
   const float ref0 = (is_guarded && !has[0]) ? -3.0e38f : (7.99435344f - bmax[0]);
   const float ref1 = (is_guarded && !has[1]) ? -3.0e38f : (7.99435344f - bmax[1]);
-  auto eval_e = [&](float x, int row, float ref) {
-    if constexpr (has_qscale) return ptx::ex2(fmaf(x, q_scale[row], ref));
-    else return ptx::ex2(x + ref);
-  };
 
   uint32_t pa[pv_chunks][4];
   uint32_t li[2] = {0, 0};
 #pragma unroll
   for (int kk = 0; kk < pv_chunks; ++kk) {
     const int n = 4 * kk;
-    pa[kk][0] = ptx::pack_u8(eval_e(p[n][0], 0, ref0), eval_e(p[n][1], 0, ref0),
-                             eval_e(p[n + 1][0], 0, ref0), eval_e(p[n + 1][1], 0, ref0));
-    pa[kk][1] = ptx::pack_u8(eval_e(p[n][2], 1, ref1), eval_e(p[n][3], 1, ref1),
-                             eval_e(p[n + 1][2], 1, ref1), eval_e(p[n + 1][3], 1, ref1));
-    pa[kk][2] = ptx::pack_u8(eval_e(p[n + 2][0], 0, ref0), eval_e(p[n + 2][1], 0, ref0),
-                             eval_e(p[n + 3][0], 0, ref0), eval_e(p[n + 3][1], 0, ref0));
-    pa[kk][3] = ptx::pack_u8(eval_e(p[n + 2][2], 1, ref1), eval_e(p[n + 2][3], 1, ref1),
-                             eval_e(p[n + 3][2], 1, ref1), eval_e(p[n + 3][3], 1, ref1));
+    pa[kk][0] = ptx::pack_u8(ptx::ex2(p[n][0] + ref0), ptx::ex2(p[n][1] + ref0),
+                             ptx::ex2(p[n + 1][0] + ref0), ptx::ex2(p[n + 1][1] + ref0));
+    pa[kk][1] = ptx::pack_u8(ptx::ex2(p[n][2] + ref1), ptx::ex2(p[n][3] + ref1),
+                             ptx::ex2(p[n + 1][2] + ref1), ptx::ex2(p[n + 1][3] + ref1));
+    pa[kk][2] = ptx::pack_u8(ptx::ex2(p[n + 2][0] + ref0), ptx::ex2(p[n + 2][1] + ref0),
+                             ptx::ex2(p[n + 3][0] + ref0), ptx::ex2(p[n + 3][1] + ref0));
+    pa[kk][3] = ptx::pack_u8(ptx::ex2(p[n + 2][2] + ref1), ptx::ex2(p[n + 2][3] + ref1),
+                             ptx::ex2(p[n + 3][2] + ref1), ptx::ex2(p[n + 3][3] + ref1));
     li[0] = __dp4a(pa[kk][0], 0x01010101u, __dp4a(pa[kk][2], 0x01010101u, li[0]));
     li[1] = __dp4a(pa[kk][1], 0x01010101u, __dp4a(pa[kk][3], 0x01010101u, li[1]));
   }
@@ -510,15 +495,14 @@ __global__ void __launch_bounds__(d_warps * 32, min_blocks) exact_dense_fp8_kern
       float p[k_score_tiles][4];
       float bmax[2] = {k_neg, k_neg};
       bool has[2] = {true, true};
-      tile_qk_scores<true>(base + sk * tile_bytes, qa, pm.k_scale + (h_tiles + cur_kb) * tile, lane, p, bmax);
+      tile_qk_scores<true>(base + sk * tile_bytes, qa, pm.k_scale + (h_tiles + cur_kb) * tile, qsc, lane, p, bmax);
 
       wait_copies<1>();
       __syncthreads();
       if (nxt_kb >= kb_begin) copy_v(nxt_kb, sk);
       commit_copies();
 
-      tile_softmax_pv_fp8<false, true>(p, bmax, has, qsc, base + sv * tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc,
-                                       o16, acc_n);
+      tile_softmax_pv_fp8<false>(p, bmax, has, base + sv * tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16, acc_n);
       const int old_sk = sk, old_sv = sv, old_sf = sf;
       sk = old_sf, sv = old_sk, sf = old_sv;
     }
@@ -555,9 +539,8 @@ __global__ void __launch_bounds__(d_warps * 32, min_blocks) exact_dense_fp8_kern
       float p[k_score_tiles][4];
       float bmax[2] = {k_neg, k_neg};
       bool has[2] = {true, true};
-      tile_qk_scores<false>(sbase, qa, ss, lane, p, bmax);
-      tile_softmax_pv_fp8<false, true>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16,
-                                       acc_n);
+      tile_qk_scores<false>(sbase, qa, ss, qsc, lane, p, bmax);
+      tile_softmax_pv_fp8<false>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16, acc_n);
       cur ^= 1;
     }
     wait_copies<0>();
@@ -644,10 +627,10 @@ __global__ void __launch_bounds__(d_warps * 32, 1) exact_dense_int8_kernel(const
     const float2* ss = reinterpret_cast<const float2*>(smem + ss_off + (cur << 9));
     const uint32_t sbase = base + (cur << 14);
     float p[k_score_tiles][4];
-    float bmax[2] = {k_neg, k_neg};
+    float bmax[2] = {m_r[0] - 20.f, m_r[1] - 20.f};
     bool has[2] = {true, true};
-    tile_qk_scores<false>(sbase, qa, ss, lane, p, bmax);
-    tile_softmax_pv_int8<false, true>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
+    tile_qk_scores<false>(sbase, qa, ss, qsc, lane, p, bmax);
+    tile_softmax_pv_int8<false>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
   }
   wait_copies<0>();
   tela::kernels::pdl_launch_dependents();
@@ -730,9 +713,8 @@ __global__ void __launch_bounds__(threads, 2) exact_sparse_fp8_kernel(const Exac
       float p[k_score_tiles][4];
       float bmax[2] = {k_neg, k_neg};
       bool has[2] = {true, true};
-      tile_qk_scores<true>(sbase, qa, pm.k_scale + (std::size_t(h) * pm.tiles + cur_t) * tile, lane, p, bmax);
-      tile_softmax_pv_fp8<false, true>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16,
-                                       acc_n);
+      tile_qk_scores<true>(sbase, qa, pm.k_scale + (std::size_t(h) * pm.tiles + cur_t) * tile, qsc, lane, p, bmax);
+      tile_softmax_pv_fp8<false>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16, acc_n);
       cur_t = nxt_t;
     }
     wait_copies<0>();
@@ -770,8 +752,7 @@ __global__ void __launch_bounds__(threads, 2) exact_sparse_fp8_kernel(const Exac
       bool has[2] = {false, false};
       tile_qk_summary_scores<true>(sbase, qa, pm.summary_scale + std::size_t(hb) * pm.padded + sum_base, qsc, lane,
                                    sum_base, pm.tiles, bits0, bits1, p, bmax, has);
-      tile_softmax_pv_fp8<true, false>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16,
-                                       acc_n);
+      tile_softmax_pv_fp8<true>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, o_acc, o16, acc_n);
       group = n_group;
       cur ^= 1;
     }
@@ -853,10 +834,10 @@ __global__ void __launch_bounds__(threads, 2) exact_sparse_int8_kernel(const Exa
     const uint32_t sbase = base + cur * stage_bytes;
     const float2* ss = reinterpret_cast<const float2*>(smem + cur * stage_bytes + 2 * tile_bytes);
     float p[k_score_tiles][4];
-    float bmax[2] = {k_neg, k_neg};
+    float bmax[2] = {m_r[0] - 20.f, m_r[1] - 20.f};
     bool has[2] = {true, true};
-    tile_qk_scores<false>(sbase, qa, ss, lane, p, bmax);
-    tile_softmax_pv_int8<false, true>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
+    tile_qk_scores<false>(sbase, qa, ss, qsc, lane, p, bmax);
+    tile_softmax_pv_int8<false>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
   }
   wait_copies<0>();
   __syncthreads();
@@ -894,7 +875,7 @@ __global__ void __launch_bounds__(threads, 2) exact_sparse_int8_kernel(const Exa
     float bmax[2] = {m_r[0] - 20.f, m_r[1] - 20.f};
     bool has[2] = {false, false};
     tile_qk_summary_scores<false>(sbase, qa, ss, qsc, lane, sum_base, pm.tiles, bits0, bits1, p, bmax, has);
-    tile_softmax_pv_int8<true, false>(p, bmax, has, qsc, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
+    tile_softmax_pv_int8<true>(p, bmax, has, sbase + tile_bytes, lane, pm.pv_tau, m_r, l_r, c_r, o_acc);
     group = n_group;
     cur ^= 1;
   }

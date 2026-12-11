@@ -115,8 +115,10 @@ __device__ __forceinline__ float rcp_approx(float x) {
 
 __device__ __forceinline__ std::uint16_t encode_ue4m3x2_nonneg(float lo, float hi) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
+  const float clo = lo > 0.f ? lo : 0.f;
+  const float chi = hi > 0.f ? hi : 0.f;
   std::uint16_t out;
-  asm("cvt.rn.satfinite.e4m3x2.f32 %0, %1, %2;" : "=h"(out) : "f"(hi), "f"(lo));
+  asm("cvt.rn.satfinite.e4m3x2.f32 %0, %1, %2;" : "=h"(out) : "f"(chi), "f"(clo));
   return static_cast<std::uint16_t>(out & 0x7F7Fu);
 #else
   return static_cast<std::uint16_t>(encode_ue4m3(lo)) | (static_cast<std::uint16_t>(encode_ue4m3(hi)) << 8);
@@ -181,8 +183,7 @@ __device__ __forceinline__ std::uint16_t quantize_row_128(const float (&x)[4], f
   bmax = fmaxf(bmax, __shfl_xor_sync(0xffffffffu, bmax, 1));
   bmax = fmaxf(bmax, __shfl_xor_sync(0xffffffffu, bmax, 2));
   const float inv_s2 = s2 > 0.f ? rcp_approx(s2) : 0.f;
-  const float scaled = bmax * inv_s2;
-  const std::uint16_t sf64 = encode_ue4m3x2_nonneg(scaled * (1.f / 6.0f), scaled * (1.f / 4.0f));
+  const std::uint16_t sf64 = encode_ue4m3x2_nonneg(bmax * (inv_s2 * (1.f / 6.0f)), bmax * (inv_s2 * (1.f / 4.0f)));
   const std::uint8_t sf6 = static_cast<std::uint8_t>(sf64 & 0xFFu);
   const std::uint8_t sf4 = static_cast<std::uint8_t>(sf64 >> 8);
   const float2 dec64 = decode_ue4m3x2(sf64);
